@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VaultGen — Générateur &amp; Analyseur de mots de passe</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          base:    '#0F1115',
+          panel:   '#181B22',
+          border:  '#262A33',
+          ink:     '#E8E6E1',
+          muted:   '#8B8F98',
+          accent:  '#C9A227',
+          danger:  '#E0524B',
+          warning: '#E0972B',
+          success: '#3FB58A',
+        },
+        fontFamily: {
+          display: ['Fraunces', 'serif'],
+          sans: ['Inter', 'sans-serif'],
+          mono: ['JetBrains Mono', 'monospace'],
+        },
+      },
+    },
+  };
+</script>
+
+<style>
+  :root {
+    --danger: #E0524B;
+    --warning: #E0972B;
+    --success: #3FB58A;
+  }
+
+  body {
+    background-color: #0F1115;
+    background-image: radial-gradient(circle at 50% -10%, rgba(201,162,39,0.10), transparent 55%);
+  }
+
+  :focus-visible {
+    outline: 2px solid #C9A227;
+    outline-offset: 2px;
+  }
+
+  /* Curseur de longueur stylisé */
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    border-radius: 999px;
+    background: #262A33;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #C9A227;
+    cursor: pointer;
+    border: 3px solid #0F1115;
+    box-shadow: 0 0 0 2px #C9A227;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #C9A227;
+    cursor: pointer;
+    border: 3px solid #0F1115;
+  }
+
+  input[type="checkbox"] {
+    accent-color: #C9A227;
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Aiguille de la jauge : rotation animée autour du pivot */
+  #needle {
+    transform-box: view-box;
+    transform-origin: 120px 130px;
+    transition: transform 0.6s cubic-bezier(.34,1.56,.64,1), stroke 0.4s ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+
+<body class="bg-base text-ink font-sans min-h-screen">
+
+  <!-- Filet de sécurité pour le moteur JIT de Tailwind : force la génération des classes
+       dynamiques (text-danger / bg-danger / etc.) attribuées plus tard via JavaScript. -->
+  <span class="hidden text-danger bg-danger border-danger text-warning bg-warning border-warning text-success bg-success border-success"></span>
+
+  <div class="max-w-5xl mx-auto px-6 py-12 md:py-16">
+
+    <!-- En-tête -->
+    <header class="mb-10 md:mb-14">
+      <p class="font-mono text-xs tracking-[0.25em] text-accent uppercase mb-3">VaultGen</p>
+      <h1 class="font-display text-3xl md:text-4xl font-semibold leading-tight max-w-2xl">
+        Forge ton mot de passe. Mesure sa résistance.
+      </h1>
+      <p class="text-muted mt-3 max-w-xl">
+        Génère un mot de passe robuste ou teste la solidité d'un mot de passe existant face à une attaque par force brute — entièrement dans ton navigateur.
+      </p>
+    </header>
+
+    <main class="space-y-6">
+
+      <!-- Champ mot de passe -->
+      <section class="bg-panel border border-border rounded-2xl p-5 md:p-6">
+        <label for="pwd" class="text-sm text-muted block mb-2">Mot de passe</label>
+        <div class="flex items-center gap-2">
+          <input id="pwd" type="text" autocomplete="off" spellcheck="false"
+            placeholder="Tape un mot de passe ou génère-en un ci-dessous…"
+            class="flex-1 bg-base border border-border rounded-xl px-4 py-3 font-mono text-base md:text-lg text-ink placeholder:text-muted/60 focus:border-accent outline-none">
+
+          <button id="toggleVisibility" type="button" aria-label="Afficher ou masquer le mot de passe"
+            class="shrink-0 h-12 w-12 grid place-items-center rounded-xl border border-border hover:border-accent transition-colors">
+            <svg id="eyeOpen" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg id="eyeClosed" class="w-5 h-5 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M3 3l18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M6.5 6.7C4 8.3 2 12 2 12s3.5 7 10 7c1.8 0 3.3-.4 4.6-1.1M17.6 17.7C20 16 22 12 22 12s-1.1-2.2-3-4"/>
+            </svg>
+          </button>
+
+          <button id="copyBtn" type="button"
+            class="shrink-0 h-12 px-4 rounded-xl bg-accent font-medium hover:brightness-110 transition-all">
+            <span id="copyLabel" class="text-[#0F1115] font-semibold">Copier</span>
+          </button>
+        </div>
+      </section>
+
+      <div class="grid md:grid-cols-2 gap-6">
+
+        <!-- Panneau Génération -->
+        <section class="bg-panel border border-border rounded-2xl p-5 md:p-6">
+          <p class="font-mono text-xs tracking-[0.2em] text-accent uppercase mb-1">Génération</p>
+          <h2 class="font-display text-lg font-semibold mb-4">Composer un mot de passe</h2>
+
+          <div class="grid grid-cols-2 gap-3 mb-5">
+            <label class="flex items-center gap-2 text-sm">
+              <input id="optUpper" type="checkbox" checked> Majuscules (A-Z)
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input id="optLower" type="checkbox" checked> Minuscules (a-z)
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input id="optDigits" type="checkbox" checked> Chiffres (0-9)
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input id="optSymbols" type="checkbox" checked> Symboles (!@#…)
+            </label>
+          </div>
+
+          <div class="mb-2 flex items-center justify-between text-sm">
+            <span class="text-muted">Longueur</span>
+            <span id="lengthValue" class="font-mono text-accent">20 caractères</span>
+          </div>
+          <input id="lengthSlider" type="range" min="8" max="64" value="20" class="w-full mb-5">
+
+          <p id="genWarning" class="hidden text-danger text-sm mb-3">Sélectionne au moins un type de caractère.</p>
+
+          <button id="generateBtn" type="button"
+            class="w-full h-12 rounded-xl bg-accent text-[#0F1115] font-semibold hover:brightness-110 transition-all">
+            Générer un mot de passe
+          </button>
+        </section>
+
+        <!-- Panneau Analyse -->
+        <section class="bg-panel border border-border rounded-2xl p-5 md:p-6 flex flex-col items-center text-center">
+          <p class="font-mono text-xs tracking-[0.2em] text-accent uppercase mb-1 self-start">Analyse en temps réel</p>
+          <h2 class="font-display text-lg font-semibold mb-2 self-start">Résistance estimée</h2>
+
+          <svg viewBox="0 0 240 155" class="w-full max-w-[260px] mt-2" role="img" aria-label="Jauge de force du mot de passe">
+            <!-- Arc de fond segmenté : rouge / orange / vert -->
+            <path d="M 20 130 A 100 100 0 0 1 70 43.4"  stroke="var(--danger)"  stroke-width="14" stroke-linecap="round" fill="none"/>
+            <path d="M 70 43.4 A 100 100 0 0 1 170 43.4" stroke="var(--warning)" stroke-width="14" stroke-linecap="round" fill="none"/>
+            <path d="M 170 43.4 A 100 100 0 0 1 220 130" stroke="var(--success)" stroke-width="14" stroke-linecap="round" fill="none"/>
+
+            <!-- Graduations -->
+            <line x1="20"   y1="130"  x2="32"   y2="130"  stroke="#8B8F98" stroke-width="2"/>
+            <line x1="49.3" y1="59.3" x2="57.8" y2="67.8" stroke="#8B8F98" stroke-width="2"/>
+            <line x1="120"  y1="30"   x2="120"  y2="42"   stroke="#8B8F98" stroke-width="2"/>
+            <line x1="190.7" y1="59.3" x2="182.2" y2="67.8" stroke="#8B8F98" stroke-width="2"/>
+            <line x1="220"  y1="130"  x2="208"  y2="130"  stroke="#8B8F98" stroke-width="2"/>
+
+            <!-- Aiguille -->
+            <line id="needle" x1="120" y1="130" x2="120" y2="45" stroke="var(--danger)" stroke-width="4" stroke-linecap="round"/>
+            <circle id="pivot" cx="120" cy="130" r="6" fill="var(--danger)"/>
+          </svg>
+
+          <p id="scoreLabel" class="font-display text-xl font-semibold mt-1 text-muted" aria-live="polite">En attente de saisie…</p>
+          <p id="entropyValue" class="text-sm text-muted font-mono">0 bits</p>
+
+          <div class="w-full border-t border-border my-4"></div>
+
+          <div class="w-full text-left">
+            <p class="text-sm text-muted mb-1">Temps de cassage estimé (force brute)</p>
+            <p id="crackTime" class="font-mono text-lg text-ink mb-1">—</p>
+            <p class="text-xs text-muted mb-4">Hypothèse : ~10 milliards d'essais/seconde (attaque hors-ligne par cluster GPU).</p>
+
+            <ul id="checklist" class="space-y-1.5"></ul>
+          </div>
+        </section>
+      </div>
+
+      <!-- Panneau conseils -->
+      <section class="bg-panel border border-border rounded-2xl p-5 md:p-6">
+        <p class="font-mono text-xs tracking-[0.2em] text-accent uppercase mb-1">Conseils cyber</p>
+        <h2 class="font-display text-lg font-semibold mb-5">Comprendre l'entropie</h2>
+
+        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-base border border-border rounded-xl p-4">
+            <h3 class="font-semibold text-sm mb-1.5">L'entropie, pas la complexité</h3>
+            <p class="text-sm text-muted">Chaque caractère possible ajoute des bits (log2 de la taille de l'alphabet utilisé). Un mot de passe long et aléatoire bat presque toujours un mot court truffé de symboles.</p>
+          </div>
+          <div class="bg-base border border-border rounded-xl p-4">
+            <h3 class="font-semibold text-sm mb-1.5">La longueur prime</h3>
+            <p class="text-sm text-muted">Ajouter 4 caractères a souvent plus d'impact sur le temps de cassage qu'ajouter une catégorie de caractères supplémentaire.</p>
+          </div>
+          <div class="bg-base border border-border rounded-xl p-4">
+            <h3 class="font-semibold text-sm mb-1.5">Un mot de passe, un usage</h3>
+            <p class="text-sm text-muted">Réutiliser un mot de passe transforme une fuite isolée en compromission généralisée. Un gestionnaire de mots de passe résout ce problème.</p>
+          </div>
+          <div class="bg-base border border-border rounded-xl p-4">
+            <h3 class="font-semibold text-sm mb-1.5">Évite le prévisible</h3>
+            <p class="text-sm text-muted">Dates, prénoms, suites ("1234", "qwerty") et mots du dictionnaire tombent en quelques secondes face aux dictionnaires d'attaque.</p>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <footer class="text-center text-xs text-muted mt-10">
+      Génération cryptographique côté client via <code class="font-mono">crypto.getRandomValues</code> — aucune donnée n'est transmise à un serveur.
+    </footer>
+  </div>
+
+<script>
+  // --- Jeux de caractères ---
+  const UPPER   = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const LOWER   = "abcdefghijklmnopqrstuvwxyz";
+  const DIGITS  = "0123456789";
+  const SYMBOLS = "!@#$%^&*()_+-=[]{}|;:,.<>?/~`";
+
+  // Liste restreinte des mots de passe les plus courants (détection instantanée)
+  const COMMON_PASSWORDS = [
+    "123456","123456789","12345678","12345","1234567","password","password1",
+    "qwerty","azerty","letmein","admin","welcome","monkey","dragon","111111",
+    "000000","iloveyou","football","baseball","starwars","sunshine","master",
+    "login","abc123","passw0rd","trustno1","qwerty123","123123"
+  ];
+
+  // --- Éléments du DOM ---
+  const pwdField      = document.getElementById('pwd');
+  const toggleBtn      = document.getElementById('toggleVisibility');
+  const eyeOpen         = document.getElementById('eyeOpen');
+  const eyeClosed       = document.getElementById('eyeClosed');
+  const copyBtn         = document.getElementById('copyBtn');
+  const copyLabel       = document.getElementById('copyLabel');
+
+  const optUpper   = document.getElementById('optUpper');
+  const optLower   = document.getElementById('optLower');
+  const optDigits  = document.getElementById('optDigits');
+  const optSymbols = document.getElementById('optSymbols');
+  const lengthSlider = document.getElementById('lengthSlider');
+  const lengthValue   = document.getElementById('lengthValue');
+  const genWarning     = document.getElementById('genWarning');
+  const generateBtn    = document.getElementById('generateBtn');
+
+  const needle       = document.getElementById('needle');
+  const pivot         = document.getElementById('pivot');
+  const scoreLabel    = document.getElementById('scoreLabel');
+  const entropyValue  = document.getElementById('entropyValue');
+  const crackTimeEl   = document.getElementById('crackTime');
+  const checklistEl   = document.getElementById('checklist');
+
+  // --- Génération sécurisée ---
+  function secureRandomInt(max) {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    return arr[0] % max;
+  }
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = secureRandomInt(i + 1);
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function generatePassword(length, groups) {
+    const result = [];
+    // Garantit au moins un caractère de chaque catégorie sélectionnée
+    groups.forEach(g => result.push(g[secureRandomInt(g.length)]));
+    const fullPool = groups.join('');
+    while (result.length < length) {
+      result.push(fullPool[secureRandomInt(fullPool.length)]);
+    }
+    return shuffle(result).join('');
+  }
+
+  generateBtn.addEventListener('click', () => {
+    const groups = [];
+    if (optUpper.checked) groups.push(UPPER);
+    if (optLower.checked) groups.push(LOWER);
+    if (optDigits.checked) groups.push(DIGITS);
+    if (optSymbols.checked) groups.push(SYMBOLS);
+
+    if (groups.length === 0) {
+      genWarning.classList.remove('hidden');
+      return;
+    }
+    genWarning.classList.add('hidden');
+
+    const length = parseInt(lengthSlider.value, 10);
+    const pwd = generatePassword(length, groups);
+    pwdField.value = pwd;
+    analyze(pwd);
+  });
+
+  lengthSlider.addEventListener('input', () => {
+    lengthValue.textContent = `${lengthSlider.value} caractères`;
+  });
+
+  // --- Analyse de force ---
+  function detectPoolSize(pwd) {
+    let pool = 0;
+    if (/[a-z]/.test(pwd)) pool += 26;
+    if (/[A-Z]/.test(pwd)) pool += 26;
+    if (/[0-9]/.test(pwd)) pool += 10;
+    if (/[^a-zA-Z0-9]/.test(pwd)) pool += 32;
+    return pool;
+  }
+
+  function calcEntropy(pwd) {
+    const pool = detectPoolSize(pwd);
+    if (pool === 0) return 0;
+    let entropy = pwd.length * Math.log2(pool);
+    // Pénalité si beaucoup de caractères répétés (faible diversité)
+    const diversity = new Set(pwd).size / pwd.length;
+    if (diversity < 0.5) entropy *= diversity + 0.5;
+    return entropy;
+  }
+
+  function estimateCrackSeconds(entropyBits) {
+    const guesses = Math.pow(2, entropyBits);
+    const guessesPerSecond = 1e10; // attaque hors-ligne par GPU, ordre de grandeur courant
+    return guesses / (2 * guessesPerSecond); // recherche moyenne sur l'espace total
+  }
+
+  function formatDuration(seconds) {
+    if (seconds < 1) return "moins d'une seconde";
+    if (seconds < 60) return `${Math.round(seconds)} secondes`;
+    if (seconds < 3600) return `${Math.round(seconds / 60)} minutes`;
+    if (seconds < 86400) return `${Math.round(seconds / 3600)} heures`;
+    if (seconds < 31557600) return `${Math.round(seconds / 86400)} jours`;
+    const years = seconds / 31557600;
+    if (years < 1000) return `${Math.round(years)} ans`;
+    if (years < 1e6) return `${Math.round(years / 1000)} milliers d'années`;
+    if (years < 1e9) return `${(years / 1e6).toFixed(1)} millions d'années`;
+    if (years < 1e12) return `${(years / 1e9).toFixed(1)} milliards d'années`;
+    return `≈ ${years.toExponential(1).replace('e+', ' × 10^')} années`;
+  }
+
+  function getZone(score, common, length) {
+    if (length === 0) return { label: 'En attente de saisie…', color: 'muted' };
+    if (common) return { label: 'Mot de passe trop courant', color: 'danger' };
+    if (score < 20) return { label: 'Très faible', color: 'danger' };
+    if (score < 33) return { label: 'Faible', color: 'danger' };
+    if (score < 50) return { label: 'Moyen', color: 'warning' };
+    if (score < 66) return { label: 'Correct', color: 'warning' };
+    if (score < 85) return { label: 'Fort', color: 'success' };
+    return { label: 'Très fort', color: 'success' };
+  }
+
+  function renderChecklist(pwd, common) {
+    const items = [
+      { ok: pwd.length >= 12, label: 'Au moins 12 caractères' },
+      { ok: /[A-Z]/.test(pwd), label: 'Contient des majuscules' },
+      { ok: /[a-z]/.test(pwd), label: 'Contient des minuscules' },
+      { ok: /[0-9]/.test(pwd), label: 'Contient des chiffres' },
+      { ok: /[^a-zA-Z0-9]/.test(pwd), label: 'Contient des caractères spéciaux' },
+      { ok: pwd.length > 0 && !common, label: "Absent des listes courantes" },
+    ];
+    checklistEl.innerHTML = items.map(it => `
+      <li class="flex items-center gap-2 text-sm ${it.ok ? 'text-ink' : 'text-muted'}">
+        <span class="${it.ok ? 'text-success' : 'text-muted'} font-mono">${it.ok ? '✓' : '✕'}</span>
+        ${it.label}
+      </li>`).join('');
+  }
+
+  function analyze(pwd) {
+    const length = pwd.length;
+    const common = length > 0 && COMMON_PASSWORDS.includes(pwd.toLowerCase());
+
+    let entropy = 0;
+    if (length > 0) {
+      entropy = calcEntropy(pwd);
+      if (common) entropy = Math.min(entropy, 10);
+    }
+
+    const score = length === 0 ? 0 : Math.min(100, (entropy / 90) * 100);
+    const zone = getZone(score, common, length);
+
+    // Aiguille : rotation de -90° (0%) à +90° (100%) autour du pivot
+    const rotateDeg = score * 1.8 - 90;
+    needle.style.transform = `rotate(${rotateDeg}deg)`;
+    const colorVar = zone.color === 'muted' ? '#8B8F98' : `var(--${zone.color})`;
+    needle.setAttribute('stroke', colorVar);
+    pivot.setAttribute('fill', colorVar);
+
+    scoreLabel.textContent = zone.label;
+    scoreLabel.className = `font-display text-xl font-semibold mt-1 text-${zone.color}`;
+    entropyValue.textContent = length === 0 ? '0 bits' : `${entropy.toFixed(1)} bits d'entropie estimée`;
+    crackTimeEl.textContent = length === 0 ? '—' : formatDuration(estimateCrackSeconds(entropy));
+
+    renderChecklist(pwd, common);
+  }
+
+  pwdField.addEventListener('input', () => analyze(pwdField.value));
+
+  toggleBtn.addEventListener('click', () => {
+    const isHidden = pwdField.type === 'password';
+    pwdField.type = isHidden ? 'text' : 'password';
+    eyeOpen.classList.toggle('hidden', isHidden === false);
+    eyeClosed.classList.toggle('hidden', isHidden === true);
+  });
+
+  copyBtn.addEventListener('click', async () => {
+    if (!pwdField.value) return;
+    try {
+      await navigator.clipboard.writeText(pwdField.value);
+      copyLabel.textContent = 'Copié !';
+    } catch (e) {
+      copyLabel.textContent = 'Erreur';
+    }
+    setTimeout(() => { copyLabel.textContent = 'Copier'; }, 1500);
+  });
+
+  // État initial
+  analyze('');
+</script>
+</body>
+</html>
